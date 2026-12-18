@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>마을 키우기 2D - 아이소메트릭 시티</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #070c18;
+      color: #e6eefc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      overflow: hidden;
+    }
+    #hud {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .hud-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .panel {
+      pointer-events: auto;
+      background: rgba(11, 18, 34, 0.88);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      padding: 7px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      font-size: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .stat { font-weight: 700; color: #f8fafc; padding: 2px 5px; }
+    .badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(59, 130, 246, 0.18);
+      color: #93c5fd;
+      border: 1px solid rgba(96, 165, 250, 0.35);
+    }
+    button {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease;
+    }
+    button:active { transform: scale(0.96); }
+    button.active {
+      background: #2563eb;
+      color: #ffffff;
+      border-color: #60a5fa;
+    }
+    button.danger {
+      background: rgba(185, 28, 28, 0.85);
+      border-color: rgba(248, 113, 113, 0.5);
+    }
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 40;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    #toast.show { opacity: 1; }
+    #menuModal {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+    #menuModal.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 380px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-card h3 { font-size: 15px; margin-bottom: 4px; }
+    .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="hud-row">
+      <div class="panel">
+        <span class="stat" id="statMoney">100,000G</span>
+        <span class="stat" id="statPop">인구 0</span>
+        <span class="stat" id="statInc">+0/s</span>
+        <span class="stat" id="statCars">차량 0</span>
+        <span class="badge" id="saveBadge">미저장 (새 도시)</span>
+      </div>
+    </div>
+    <div class="hud-row">
+      <div class="panel">
+        <button id="btnDay" class="active">낮</button>
+        <button id="btnSunset">노을</button>
+        <button id="btnNight">야경</button>
+        <button id="btnZoomIn">+</button>
+        <button id="btnZoomOut">-</button>
+        <button id="btnCenter">중앙</button>
+        <button id="btnExpand">땅 확장</button>
+        <button id="btnMenu">메뉴</button>
+      </div>
+    </div>
+    <div class="hud-row">
+      <div class="panel" id="toolBar">
+        <button data-tool="road" class="active">도로</button>
+        <button data-tool="res">주거</button>
+        <button data-tool="com">상가</button>
+        <button data-tool="tower">통유리타워</button>
+        <button data-tool="erase" class="danger">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="menuModal">
+    <div class="modal-card">
+      <h3>도시 관리</h3>
+      <div class="modal-grid">
+        <button id="actSave">세이브 저장</button>
+        <button id="actLoad">세이브 불러오기</button>
+        <button id="actDemo">샘플 도시 불러오기</button>
+        <button id="actFresh" class="danger">새 시작 (빈 맵)</button>
+      </div>
+      <button id="actClose">닫기</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+  <canvas id="gameCanvas"></canvas>
+
+  <script>
+    (() => {
+      const SAVE_KEY = 'iso_city_manual_save_v3';
+      const TILE_W = 92;
+      const TILE_H = 46;
+      const COST = { road: 200, res: 1200, com: 2200, tower: 6500 };
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const toastEl = document.getElementById('toast');
+
+      const cache = {
+        signboards: new Map(),
+        glows: new Map(),
+        clear() {
+          this.signboards.clear();
+          this.glows.clear();
+        }
+      };
+
+      const world = {
+        gridSize: 12,
+        timeMode: 'night',
+        zoom: 1,
+        camX: 0,
+        camY: 90,
+        money: 100000,
+        savedAt: null,
+        tool: 'road',
+        tiles: [],
+        vehicles: [],
+        pedestrians: [],
+        reservations: new Set(),
+        incomeTimer: 0,
+        lastIncomePerSec: 0,
+        pointer: { down: false, dragging: false, startX: 0, startY: 0, camStartX: 0, camStartY: 0, hover: null }
+      };
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1800);
+      }
+
+      function makeEmptyGrid(size) {
+        const arr = [];
+        for (let y = 0; y < size; y++) {
+          const row = [];
+          for (let x = 0; x < size; x++) {
+            row.push({ x, y, type: null, level: 1, elevation: 0, seed: (x * 73 + y * 137) % 997 });
+          }
+          arr.push(row);
+        }
+        return arr;
+      }
+
+      function resetWorld({ seedDemo = false } = {}) {
+        cache.clear();
+        world.gridSize = 12;
+        world.zoom = 1;
+        world.camX = 0;
+        world.camY = 90;
+        world.money = 100000;
+        world.savedAt = null;
+        world.tiles = makeEmptyGrid(world.gridSize);
+        world.vehicles = [];
+        world.pedestrians = [];
+        world.reservations.clear();
+        world.incomeTimer = 0;
+        world.lastIncomePerSec = 0;
+
+        if (seedDemo) {
+          for (let i = 2; i < 10; i++) {
+            world.tiles[5][i].type = 'road';
+            world.tiles[i][5].type = 'road';
+          }
+          world.tiles[4][6].type = 'com';
+          world.tiles[4][6].level = 3;
+          world.tiles[6][6].type = 'tower';
+          world.tiles[6][6].level = 4;
+          world.tiles[4][4].type = 'res';
+          world.tiles[4][4].level = 2;
+          world.tiles[6][4].type = 'res';
+          world.tiles[6][4].level = 2;
+          spawnTraffic();
+          showToast('샘플 도시를 불러왔습니다.');
+        } else {
+          showToast('새 도시(빈 맵)로 시작합니다.');
+        }
+        updateHud();
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function gridToScreen(gx, gy, elev = 0) {
+        const cx = window.innerWidth * 0.5 + world.camX;
+        const cy = window.innerHeight * 0.24 + world.camY;
+        const hw = TILE_W * 0.5 * world.zoom;
+        const hh = TILE_H * 0.5 * world.zoom;
+        return {
+          x: cx + (gx - gy) * hw,
+          y: cy + (gx + gy) * hh - elev * 14 * world.zoom
+        };
+      }
+
+      function screenToGrid(sx, sy) {
+        const cx = window.innerWidth * 0.5 + world.camX;
+        const cy = window.innerHeight * 0.24 + world.camY;
+        const hw = TILE_W * 0.5 * world.zoom;
+        const hh = TILE_H * 0.5 * world.zoom;
+        const dx = (sx - cx) / hw;
+        const dy = (sy - cy) / hh;
+        const gx = Math.floor((dx + dy) * 0.5);
+        const gy = Math.floor((dy - dx) * 0.5);
+        if (gx < 0 || gy < 0 || gx >= world.gridSize || gy >= world.gridSize) return null;
+        return { gx, gy };
+      }
+
+      function drawDiamond(x, y, hw, hh, fill, stroke) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + hw, y + hh);
+        ctx.lineTo(x, y + hh * 2);
+        ctx.lineTo(x - hw, y + hh);
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+      }
+
+      function getSignboardCanvas(text, sub, bg, fg, glowColor) {
+        const key = `${text}|${sub}|${bg}|${fg}|${glowColor}`;
+        if (cache.signboards.has(key)) return cache.signboards.get(key);
+        const off = document.createElement('canvas');
+        off.width = 160;
+        off.height = 56;
+        const octx = off.getContext('2d');
+        octx.fillStyle = bg;
+        octx.fillRect(4, 4, 152, 48);
+        octx.strokeStyle = glowColor;
+        octx.lineWidth = 2;
+        octx.strokeRect(4, 4, 152, 48);
+        octx.fillStyle = fg;
+        octx.font = 'bold 16px sans-serif';
+        octx.textAlign = 'center';
+        octx.fillText(text, 80, 26);
+        octx.font = 'bold 12px sans-serif';
+        octx.fillText(sub, 80, 44);
+        cache.signboards.set(key, off);
+        return off;
+      }
+
+      function drawIsoFaceQuad(x1, y1, x2, y2, h, fill) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x2, y2 - h);
+        ctx.lineTo(x1, y1 - h);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        return ctx;
+      }
+
+      function drawGroundStorefronts(x1, y1, x2, y2, h, isNight, seed) {
+        const segLen = Math.hypot(x2 - x1, y2 - y1);
+        const cols = Math.max(2, Math.min(6, Math.floor(segLen / 12)));
+        const pad = Math.max(2, segLen * 0.05);
+        const usable = Math.max(8, segLen - pad * 2);
+        const cellW = usable / cols;
+        const gap = Math.max(1.2, cellW * 0.16);
+        const winW = Math.max(3, cellW - gap);
+        const winH = Math.min(h * 0.52, 11 * world.zoom);
+        const baseYOffset = -2 * world.zoom;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x2, y2 - h);
+        ctx.lineTo(x1, y1 - h);
+        ctx.closePath();
+        ctx.clip();
+
+        const ux = (x2 - x1) / (segLen || 1);
+        const uy = (y2 - y1) / (segLen || 1);
+
+        for (let i = 0; i < cols; i++) {
+          const s0 = pad + i * cellW + gap * 0.5;
+          const s1 = s0 + winW;
+          const ax = x1 + ux * s0;
+          const ay = y1 + uy * s0 + baseYOffset;
+          const bx = x1 + ux * s1;
+          const by = y1 + uy * s1 + baseYOffset;
+
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+          ctx.lineTo(bx, by - winH);
+          ctx.lineTo(ax, ay - winH);
+          ctx.closePath();
+          const lit = isNight && ((seed + i) % 3 !== 0);
+          ctx.fillStyle = lit ? '#fef08a' : '#e2e8f0';
+          ctx.fill();
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawMidWindows(x1, y1, x2, y2, floors, floorH, startY, isNight, faceSeed) {
+        const segLen = Math.hypot(x2 - x1, y2 - y1);
+        if (segLen < 12) return;
+        const ux = (x2 - x1) / segLen;
+        const uy = (y2 - y1) / segLen;
+        const cols = Math.max(2, Math.min(5, Math.floor(segLen / 11)));
+        const pad = Math.max(2.5, segLen * 0.08);
+        const step = (segLen - pad * 2) / cols;
+        const ww = Math.max(2.8, step * 0.52);
+        const wh = Math.max(3.5, floorH * 0.44);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x2, startY - floors * floorH);
+        ctx.lineTo(x1, startY - floors * floorH);
+        ctx.closePath();
+        ctx.clip();
+
+        for (let f = 0; f < floors; f++) {
+          const fy = startY - f * floorH - floorH * 0.25;
+          for (let c = 0; c < cols; c++) {
+            const d0 = pad + c * step + (step - ww) * 0.5;
+            const d1 = d0 + ww;
+            const px0 = x1 + ux * d0;
+            const py0 = fy + uy * d0;
+            const px1 = x1 + ux * d1;
+            const py1 = fy + uy * d1;
+
+            ctx.beginPath();
+            ctx.moveTo(px0, py0);
+            ctx.lineTo(px1, py1);
+            ctx.lineTo(px1, py1 - wh);
+            ctx.lineTo(px0, py0 - wh);
+            ctx.closePath();
+            const on = isNight && ((faceSeed + f * 7 + c * 3) % 5 !== 0);
+            ctx.fillStyle = on ? '#fde68a' : '#1e293b';
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawBlueCurtainTower(x, y, hw, hh, height, isNight) {
+        const leftX = x - hw;
+        const leftY = y + hh;
+        const rightX = x + hw;
+        const rightY = y + hh;
+        const frontX = x;
+        const frontY = y + hh * 2;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(leftX, leftY);
+        ctx.lineTo(frontX, frontY);
+        ctx.lineTo(frontX, frontY - height);
+        ctx.lineTo(leftX, leftY - height);
+        ctx.closePath();
+        const lg = ctx.createLinearGradient(leftX, leftY - height, frontX, frontY);
+        lg.addColorStop(0, '#0ea5e9');
+        lg.addColorStop(0.55, '#0284c7');
+        lg.addColorStop(1, '#0369a1');
+        ctx.fillStyle = lg;
+        ctx.fill();
+        ctx.clip();
+
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
+        ctx.lineWidth = Math.max(2, 5 * world.zoom);
+        for (let i = -height; i < height + hw; i += 24 * world.zoom) {
+          ctx.beginPath();
+          ctx.moveTo(leftX + i, leftY);
+          ctx.lineTo(leftX + i + height * 0.45, leftY - height);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(rightX, rightY);
+        ctx.lineTo(frontX, frontY);
+        ctx.lineTo(frontX, frontY - height);
+        ctx.lineTo(rightX, rightY - height);
+        ctx.closePath();
+        const rg = ctx.createLinearGradient(frontX, frontY - height * 0.85, rightX, rightY);
+        rg.addColorStop(0, isNight ? '#bae6fd' : '#7dd3fc');
+        rg.addColorStop(0.45, isNight ? '#38bdf8' : '#0ea5e9');
+        rg.addColorStop(1, '#0284c7');
+        ctx.fillStyle = rg;
+        ctx.fill();
+        ctx.clip();
+
+        if (isNight) {
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.34)';
+          ctx.fillRect(frontX, frontY - height, rightX - frontX, height);
+        }
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = Math.max(2, 6 * world.zoom);
+        ctx.beginPath();
+        ctx.moveTo(frontX + (rightX - frontX) * 0.35, frontY);
+        ctx.lineTo(frontX + (rightX - frontX) * 0.85, frontY - height);
+        ctx.stroke();
+        ctx.restore();
+
+        drawDiamond(x, y - height, hw, hh, '#e0f2fe', 'rgba(255,255,255,0.5)');
+      }
+
+      function drawBuilding(tile, isNight) {
+        const p = gridToScreen(tile.x, tile.y, tile.elevation);
+        const hw = TILE_W * 0.5 * world.zoom;
+        const hh = TILE_H * 0.5 * world.zoom;
+        const leftX = p.x - hw;
+        const leftY = p.y + hh;
+        const rightX = p.x + hw;
+        const rightY = p.y + hh;
+        const frontX = p.x;
+        const frontY = p.y + hh * 2;
+
+        if (tile.type === 'tower') {
+          const h = (78 + tile.level * 18) * world.zoom;
+          drawBlueCurtainTower(p.x, p.y, hw, hh, h, isNight);
+          return;
+        }
+
+        const isCom = tile.type === 'com';
+        const floors = isCom ? Math.min(6, 3 + tile.level) : Math.min(4, 2 + tile.level);
+        const floorH = 14 * world.zoom;
+        const h = floors * floorH;
+
+        drawIsoFaceQuad(leftX, leftY, frontX, frontY, h, '#cbd5e1');
+        drawIsoFaceQuad(rightX, rightY, frontX, frontY, h, '#94a3b8');
+
+        drawGroundStorefronts(leftX, leftY, frontX, frontY, floorH, isNight, tile.seed);
+        drawGroundStorefronts(rightX, rightY, frontX, frontY, floorH, isNight, tile.seed + 19);
+
+        drawMidWindows(leftX, leftY - floorH, frontX, frontY - floorH, floors - 1, floorH, frontY - floorH, isNight, tile.seed);
+        drawMidWindows(rightX, rightY - floorH, frontX, frontY - floorH, floors - 1, floorH, frontY - floorH, isNight, tile.seed + 41);
+
+        const roofColor = isCom ? '#e2e8f0' : '#4d7c0f';
+        drawDiamond(p.x, p.y - h, hw, hh, roofColor, 'rgba(15,23,42,0.28)');
+
+        if (!isCom) {
+          const tw = hw * 0.28;
+          const th = hh * 0.28;
+          const ty = p.y - h - th * 0.8;
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(p.x - tw * 0.5, ty, tw, th);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(p.x - tw * 0.5, ty + th * 0.35, tw, 2);
+        }
+
+        if (isCom) {
+          const board = getSignboardCanvas('STUDY', 'ACADEMY', '#1d4ed8', '#fef08a', isNight ? '#38bdf8' : '#93c5fd');
+          const bw = 28 * world.zoom;
+          const bh = 10 * world.zoom;
+          const bx = (leftX + frontX) * 0.5 - bw * 0.5;
+          const by = frontY - h * 0.68;
+          if (isNight) {
+            ctx.save();
+            ctx.shadowColor = '#38bdf8';
+            ctx.shadowBlur = 14;
+            ctx.drawImage(board, bx, by, bw, bh);
+            ctx.restore();
+          } else {
+            ctx.drawImage(board, bx, by, bw, bh);
+          }
+        }
+      }
+
+      function spawnTraffic() {
+        const roads = [];
+        for (let y = 0; y < world.gridSize; y++) {
+          for (let x = 0; x < world.gridSize; x++) {
+            if (world.tiles[y][x].type === 'road') roads.push({ x, y });
+          }
+        }
+        world.vehicles = [];
+        const colors = ['#f97316', '#38bdf8', '#facc15', '#f43f5e', '#a78bfa'];
+        for (let i = 0; i < Math.min(18, roads.length * 2); i++) {
+          const r = roads[i % roads.length];
+          if (!r) break;
+          world.vehicles.push({
+            x: r.x,
+            y: r.y,
+            dir: i % 4,
+            t: Math.random(),
+            speed: 0.014 + (i % 3) * 0.004,
+            color: colors[i % colors.length]
+          });
+        }
+      }
+
+      function stepTraffic() {
+        for (const v of world.vehicles) {
+          v.t += v.speed;
+          if (v.t >= 1) {
+            v.t = 0;
+            const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+            const candidates = [];
+            for (let d = 0; d < 4; d++) {
+              const nx = v.x + dirs[d][0];
+              const ny = v.y + dirs[d][1];
+              if (nx >= 0 && ny >= 0 && nx < world.gridSize && ny < world.gridSize) {
+                if (world.tiles[ny][nx].type === 'road') candidates.push(d);
+              }
+            }
+            if (candidates.length > 0) {
+              v.dir = candidates[(v.x * 7 + v.y * 13 + Math.floor(v.t * 100)) % candidates.length];
+              v.x += dirs[v.dir][0];
+              v.y += dirs[v.dir][1];
+            } else {
+              v.t = 0.99;
+            }
+          }
+        }
+      }
+
+      function drawVehicles() {
+        const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+        const hw = TILE_W * 0.5 * world.zoom;
+        const hh = TILE_H * 0.5 * world.zoom;
+        for (const v of world.vehicles) {
+          const d = dirs[v.dir] || [1, 0];
+          const gx = v.x + d[0] * v.t;
+          const gy = v.y + d[1] * v.t;
+          const p = gridToScreen(gx, gy, 0);
+          ctx.fillStyle = v.color;
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y + hh, Math.max(3, 5 * world.zoom), Math.max(2, 3 * world.zoom), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function computeStats() {
+        let pop = 0;
+        let inc = 0;
+        for (let y = 0; y < world.gridSize; y++) {
+          for (let x = 0; x < world.gridSize; x++) {
+            const t = world.tiles[y][x];
+            if (t.type === 'res') { pop += 45 * t.level; inc += 18 * t.level; }
+            if (t.type === 'com') { pop += 20 * t.level; inc += 42 * t.level; }
+            if (t.type === 'tower') { pop += 120 * t.level; inc += 140 * t.level; }
+          }
+        }
+        return { pop, inc };
+      }
+
+      function updateHud() {
+        const { pop, inc } = computeStats();
+        world.lastIncomePerSec = inc;
+        document.getElementById('statMoney').textContent = `${Math.floor(world.money).toLocaleString()}G`;
+        document.getElementById('statPop').textContent = `인구 ${pop.toLocaleString()}`;
+        document.getElementById('statInc').textContent = `+${inc.toLocaleString()}/s`;
+        document.getElementById('statCars').textContent = `차량 ${world.vehicles.length}`;
+        document.getElementById('saveBadge').textContent = world.savedAt ? `저장됨 (${world.savedAt})` : '미저장 (새 도시)';
+      }
+
+      function renderBackground() {
+        const g = ctx.createLinearGradient(0, 0, 0, window.innerHeight);
+        if (world.timeMode === 'night') {
+          g.addColorStop(0, '#050914');
+          g.addColorStop(1, '#0f172a');
+        } else if (world.timeMode === 'sunset') {
+          g.addColorStop(0, '#31102f');
+          g.addColorStop(0.55, '#9a3412');
+          g.addColorStop(1, '#1e293b');
+        } else {
+          g.addColorStop(0, '#0284c7');
+          g.addColorStop(1, '#bae6fd');
+        }
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+      }
+
+      function render() {
+        renderBackground();
+        const isNight = world.timeMode === 'night';
+        const hw = TILE_W * 0.5 * world.zoom;
+        const hh = TILE_H * 0.5 * world.zoom;
+
+        for (let sum = 0; sum < world.gridSize * 2 - 1; sum++) {
+          for (let x = 0; x < world.gridSize; x++) {
+            const y = sum - x;
+            if (y < 0 || y >= world.gridSize) continue;
+            const tile = world.tiles[y][x];
+            const p = gridToScreen(x, y, tile.type ? tile.elevation : 0);
+
+            const isHover = world.pointer.hover && world.pointer.hover.gx === x && world.pointer.hover.gy === y;
+            let fill = isNight ? '#3f6212' : '#65a30d';
+            if (tile.type === 'road') fill = isNight ? '#1e293b' : '#475569';
+            if (isHover) fill = '#22c55e';
+
+            drawDiamond(p.x, p.y, hw, hh, fill, 'rgba(255,255,255,0.12)');
+
+            if (tile.type === 'road') {
+              ctx.strokeStyle = isNight ? '#facc15' : '#e2e8f0';
+              ctx.lineWidth = Math.max(1, 1.5 * world.zoom);
+              ctx.beginPath();
+              ctx.moveTo(p.x - hw * 0.5, p.y + hh);
+              ctx.lineTo(p.x + hw * 0.5, p.y + hh);
+              ctx.stroke();
+            } else if (tile.type) {
+              drawBuilding(tile, isNight);
+            }
+          }
+        }
+
+        stepTraffic();
+        drawVehicles();
+
+        world.incomeTimer += 1 / 60;
+        if (world.incomeTimer >= 1) {
+          world.incomeTimer = 0;
+          const { inc } = computeStats();
+          world.money += inc;
+          updateHud();
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      function applyTool(gx, gy) {
+        const tile = world.tiles[gy][gx];
+        if (world.tool === 'erase') {
+          if (tile.type) {
+            tile.type = null;
+            tile.level = 1;
+            spawnTraffic();
+            updateHud();
+          }
+          return;
+        }
+        if (tile.type === world.tool) {
+          if (tile.type !== 'road' && tile.level < 5) {
+            const upCost = Math.floor(COST[world.tool] * 0.6);
+            if (world.money >= upCost) {
+              world.money -= upCost;
+              tile.level += 1;
+              updateHud();
+            }
+          }
+          return;
+        }
+        if (!tile.type) {
+          const cost = COST[world.tool] || 0;
+          if (world.money < cost) {
+            showToast('골드가 부족합니다.');
+            return;
+          }
+          world.money -= cost;
+          tile.type = world.tool;
+          tile.level = 1;
+          if (world.tool === 'road') spawnTraffic();
+          updateHud();
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        world.pointer.down = true;
+        world.pointer.dragging = false;
+        world.pointer.startX = e.clientX;
+        world.pointer.startY = e.clientY;
+        world.pointer.camStartX = world.camX;
+        world.pointer.camStartY = world.camY;
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        world.pointer.hover = screenToGrid(e.clientX, e.clientY);
+        if (!world.pointer.down) return;
+        const dx = e.clientX - world.pointer.startX;
+        const dy = e.clientY - world.pointer.startY;
+        if (Math.hypot(dx, dy) > 8) world.pointer.dragging = true;
+        if (world.pointer.dragging) {
+          world.camX = world.pointer.camStartX + dx;
+          world.camY = world.pointer.camStartY + dy;
+        }
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (world.pointer.down && !world.pointer.dragging) {
+          const cell = screenToGrid(e.clientX, e.clientY);
+          if (cell) applyTool(cell.gx, cell.gy);
+        }
+        world.pointer.down = false;
+        world.pointer.dragging = false;
+      });
+
+      document.querySelectorAll('#toolBar button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#toolBar button').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          world.tool = btn.dataset.tool;
+        });
+      });
+
+      function setTimeMode(mode, btnId) {
+        world.timeMode = mode;
+        ['btnDay', 'btnSunset', 'btnNight'].forEach((id) => {
+          document.getElementById(id).classList.toggle('active', id === btnId);
+        });
+      }
+
+      document.getElementById('btnDay').addEventListener('click', () => setTimeMode('day', 'btnDay'));
+      document.getElementById('btnSunset').addEventListener('click', () => setTimeMode('sunset', 'btnSunset'));
+      document.getElementById('btnNight').addEventListener('click', () => setTimeMode('night', 'btnNight'));
+      document.getElementById('btnZoomIn').addEventListener('click', () => { world.zoom = Math.min(1.9, world.zoom + 0.15); });
+      document.getElementById('btnZoomOut').addEventListener('click', () => { world.zoom = Math.max(0.55, world.zoom - 0.15); });
+      document.getElementById('btnCenter').addEventListener('click', () => { world.camX = 0; world.camY = 90; world.zoom = 1; });
+
+      document.getElementById('btnExpand').addEventListener('click', () => {
+        if (world.gridSize >= 18) { showToast('최대 확장 크기입니다.'); return; }
+        const cost = 25000;
+        if (world.money < cost) { showToast('확장 비용(25,000G)이 부족합니다.'); return; }
+        world.money -= cost;
+        const nextSize = world.gridSize + 2;
+        const nextGrid = makeEmptyGrid(nextSize);
+        for (let y = 0; y < world.gridSize; y++) {
+          for (let x = 0; x < world.gridSize; x++) {
+            nextGrid[y + 1][x + 1] = { ...world.tiles[y][x], x: x + 1, y: y + 1 };
+          }
+        }
+        world.tiles = nextGrid;
+        world.gridSize = nextSize;
+        spawnTraffic();
+        updateHud();
+        showToast(`땅이 ${nextSize}x${nextSize}로 확장되었습니다.`);
+      });
+
+      const menuModal = document.getElementById('menuModal');
+      document.getElementById('btnMenu').addEventListener('click', () => menuModal.classList.add('open'));
+      document.getElementById('actClose').addEventListener('click', () => menuModal.classList.remove('open'));
+
+      document.getElementById('actSave').addEventListener('click', () => {
+        try {
+          const now = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+          world.savedAt = now;
+          const payload = {
+            gridSize: world.gridSize,
+            money: world.money,
+            savedAt: world.savedAt,
+            tiles: world.tiles
+          };
+          localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+          updateHud();
+          showToast('수동 세이브가 저장되었습니다.');
+        } catch (err) {
+          showToast('저장에 실패했습니다.');
+        }
+      });
+
+      document.getElementById('actLoad').addEventListener('click', () => {
+        try {
+          const raw = localStorage.getItem(SAVE_KEY);
+          if (!raw) { showToast('저장된 세이브가 없습니다.'); return; }
+          const data = JSON.parse(raw);
+          cache.clear();
+          world.gridSize = data.gridSize || 12;
+          world.money = Number(data.money) || 100000;
+          world.savedAt = data.savedAt || '불러옴';
+          world.tiles = data.tiles || makeEmptyGrid(world.gridSize);
+          spawnTraffic();
+          updateHud();
+          menuModal.classList.remove('open');
+          showToast('세이브를 불러왔습니다.');
+        } catch (err) {
+          showToast('불러오기에 실패했습니다.');
+        }
+      });
+
+      document.getElementById('actDemo').addEventListener('click', () => {
+        resetWorld({ seedDemo: true });
+        menuModal.classList.remove('open');
+      });
+
+      document.getElementById('actFresh').addEventListener('click', () => {
+        resetWorld({ seedDemo: false });
+        menuModal.classList.remove('open');
+      });
+
+      window.addEventListener('resize', resize);
+      resize();
+      resetWorld({ seedDemo: false });
+      render();
+    })();
+  </script>
+</body>
+</html>
